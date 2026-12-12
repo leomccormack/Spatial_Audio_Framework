@@ -168,7 +168,111 @@ void generateVBAPgainTable3D_srcs
     free(layoutInvMtx);
 }
 
+static void generateVBAPgainTable3D_compute
+(
+    float* ls_dirs_deg,
+    int L,
+    int az_res_deg,
+    int el_res_deg,
+    int omitLargeTriangles,
+    int enableDummies,
+    float spread,
+    float** gtable /* N_srcs x N_lspkrs  */,
+    int* N_gtable,
+    int* nTriangles
+);
+
+/* The cache holds the gain table in sparse form (it is mostly zeros):
+ * int header[4] = {N_gtable, nTriangles, L, nnz}; int rowStart[N_gtable+1];
+ * int col[nnz]; float val[nnz] */
+static int isZeroFloat(float x)
+{
+    static const float zero = 0.0f;
+    return memcmp(&x, &zero, sizeof(float))==0; /* keeps -0.0f, like NaNs */
+}
+
 void generateVBAPgainTable3D
+(
+    float* ls_dirs_deg,
+    int L,
+    int az_res_deg,
+    int el_res_deg,
+    int omitLargeTriangles,
+    int enableDummies,
+    float spread,
+    float** gtable /* N_srcs x N_lspkrs  */,
+    int* N_gtable,
+    int* nTriangles
+)
+{
+    saf_cache_key key;
+    const void* cached;
+    size_t cachedLen, len;
+    const int* hdr, *rowStart, *col;
+    const float* val;
+    int* buf, *bufRow, *bufCol;
+    float* bufVal;
+    int i, j, k, n, nnz;
+
+    if(!saf_cache_keyBegin(&key, SAF_CACHE_FN_VBAP_GAINTABLE_3D)){
+        generateVBAPgainTable3D_compute(ls_dirs_deg, L, az_res_deg, el_res_deg, omitLargeTriangles,
+                                        enableDummies, spread, gtable, N_gtable, nTriangles);
+        return;
+    }
+    saf_cache_keyAddInt(&key, L);
+    saf_cache_keyAddInt(&key, az_res_deg);
+    saf_cache_keyAddInt(&key, el_res_deg);
+    saf_cache_keyAddInt(&key, omitLargeTriangles);
+    saf_cache_keyAddInt(&key, enableDummies);
+    saf_cache_keyAdd(&key, &spread, sizeof(float));
+    saf_cache_keyAdd(&key, ls_dirs_deg, (size_t)L*2*sizeof(float));
+    if(saf_cache_lookup(&key, &cached, &cachedLen) && cachedLen>=4*sizeof(int)){
+        hdr = (const int*)cached;
+        n = hdr[0]; nnz = hdr[3];
+        rowStart = hdr + 4;
+        col = rowStart + n + 1;
+        val = (const float*)(col + nnz);
+        (*gtable) = calloc1d((size_t)n*L, sizeof(float));
+        for(i=0; i<n; i++)
+            for(k=rowStart[i]; k<rowStart[i+1]; k++)
+                (*gtable)[(size_t)i*L + col[k]] = val[k];
+        (*N_gtable) = n;
+        (*nTriangles) = hdr[1];
+        saf_cache_release(&key);
+        return;
+    }
+    generateVBAPgainTable3D_compute(ls_dirs_deg, L, az_res_deg, el_res_deg, omitLargeTriangles,
+                                    enableDummies, spread, gtable, N_gtable, nTriangles);
+    if((*gtable)==NULL){
+        saf_cache_release(&key); /* failed: nothing to keep */
+        return;
+    }
+    n = (*N_gtable);
+    for(nnz=0, i=0; i<n*L; i++)
+        if(!isZeroFloat((*gtable)[i]))
+            nnz++;
+    len = (4 + (size_t)n + 1 + nnz)*sizeof(int) + (size_t)nnz*sizeof(float);
+    buf = (int*)malloc1d(len);
+    buf[0] = n; buf[1] = (*nTriangles); buf[2] = L; buf[3] = nnz;
+    bufRow = buf + 4;
+    bufCol = bufRow + n + 1;
+    bufVal = (float*)(bufCol + nnz);
+    for(k=0, i=0; i<n; i++){
+        bufRow[i] = k;
+        for(j=0; j<L; j++){
+            if(!isZeroFloat((*gtable)[(size_t)i*L + j])){
+                bufCol[k] = j;
+                bufVal[k] = (*gtable)[(size_t)i*L + j];
+                k++;
+            }
+        }
+    }
+    bufRow[n] = k;
+    saf_cache_store(&key, buf, len);
+    free(buf);
+}
+
+static void generateVBAPgainTable3D_compute
 (
     float* ls_dirs_deg,
     int L,

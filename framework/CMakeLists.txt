@@ -52,6 +52,13 @@ PROPERTIES
     SOVERSION ${PROJECT_VERSION} 
 )
 
+# The optional result cache (saf_utility_cache.c) uses a mutex: pthreads, except on Windows
+if(NOT WIN32)
+    set(THREADS_PREFER_PTHREAD_FLAG ON)
+    find_package(Threads REQUIRED)
+    target_link_libraries(${PROJECT_NAME} PUBLIC Threads::Threads)
+endif()
+
 # Display system and configuration info
 message(STATUS "${CMAKE_SYSTEM_INFO_FILE}, name: ${CMAKE_SYSTEM_NAME}, arch: ${CMAKE_SYSTEM_PROCESSOR}, sys: ${CMAKE_SYSTEM}")
 if(BUILD_SHARED_LIBS)
