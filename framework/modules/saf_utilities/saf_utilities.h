@@ -238,6 +238,9 @@
 /* Distance variation function filter coefficient functions. */
 #include "saf_utility_dvf.h"
 
+/** Optional cache for the results of expensive set-up computations */
+#include "saf_utility_cache.h"
+
 
 #endif /* __SAF_UTILITIES_H_INCLUDED__ */
 

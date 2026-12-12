@@ -37,7 +37,46 @@
 /*                               Main Functions                               */
 /* ========================================================================== */
 
+static void estimateITDs_compute
+(
+    float* hrirs /* N_dirs x NUM_EARS x hrir_len */,
+    int N_dirs,
+    int hrir_len,
+    int fs,
+    float* itds_s
+);
+
 void estimateITDs
+(
+    float* hrirs /* N_dirs x NUM_EARS x hrir_len */,
+    int N_dirs,
+    int hrir_len,
+    int fs,
+    float* itds_s
+)
+{
+    saf_cache_key key;
+    const void* cached;
+    size_t cachedLen;
+
+    if(!saf_cache_keyBegin(&key, SAF_CACHE_FN_ESTIMATE_ITDS)){
+        estimateITDs_compute(hrirs, N_dirs, hrir_len, fs, itds_s);
+        return;
+    }
+    saf_cache_keyAddInt(&key, N_dirs);
+    saf_cache_keyAddInt(&key, hrir_len);
+    saf_cache_keyAddInt(&key, fs);
+    saf_cache_keyAdd(&key, hrirs, (size_t)N_dirs*NUM_EARS*hrir_len*sizeof(float));
+    if(saf_cache_lookup(&key, &cached, &cachedLen) && cachedLen==(size_t)N_dirs*sizeof(float)){
+        memcpy(itds_s, cached, cachedLen);
+        saf_cache_release(&key);
+        return;
+    }
+    estimateITDs_compute(hrirs, N_dirs, hrir_len, fs, itds_s);
+    saf_cache_store(&key, itds_s, (size_t)N_dirs*sizeof(float));
+}
+
+static void estimateITDs_compute
 (
     float* hrirs /* N_dirs x NUM_EARS x hrir_len */,
     int N_dirs,
@@ -118,8 +157,29 @@ void HRIRs2HRTFs_afSTFT
     float_complex* hrtf_fb /* nBands x NUM_EARS x N_dirs */
 )
 {
-    /* convert the HRIRs to filterbank coefficients */
+    saf_cache_key key;
+    const void* cached;
+    size_t cachedLen, outLen;
+
+    if(!saf_cache_keyBegin(&key, SAF_CACHE_FN_HRIRS2HRTFS_AFSTFT)){
+        /* convert the HRIRs to filterbank coefficients */
+        afSTFT_FIRtoFilterbankCoeffs(hrirs, N_dirs, NUM_EARS, hrir_len, hopsize, LDmode, hybridmode, hrtf_fb);
+        return;
+    }
+    outLen = (size_t)(hopsize + (hybridmode ? 5 : 1))*NUM_EARS*N_dirs*sizeof(float_complex);
+    saf_cache_keyAddInt(&key, N_dirs);
+    saf_cache_keyAddInt(&key, hrir_len);
+    saf_cache_keyAddInt(&key, hopsize);
+    saf_cache_keyAddInt(&key, LDmode);
+    saf_cache_keyAddInt(&key, hybridmode);
+    saf_cache_keyAdd(&key, hrirs, (size_t)N_dirs*NUM_EARS*hrir_len*sizeof(float));
+    if(saf_cache_lookup(&key, &cached, &cachedLen) && cachedLen==outLen){
+        memcpy(hrtf_fb, cached, outLen);
+        saf_cache_release(&key);
+        return;
+    }
     afSTFT_FIRtoFilterbankCoeffs(hrirs, N_dirs, NUM_EARS, hrir_len, hopsize, LDmode, hybridmode, hrtf_fb);
+    saf_cache_store(&key, hrtf_fb, outLen);
 }
 
 void HRIRs2HRTFs_qmf

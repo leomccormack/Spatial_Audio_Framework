@@ -940,7 +940,55 @@ void sphVoronoiAreas
     free(theta);
 }
 
+static void getVoronoiWeights_compute
+(
+    float* dirs_deg,
+    int nDirs,
+    int diagFLAG,
+    float* weights
+);
+
 void getVoronoiWeights
+(
+    float* dirs_deg,
+    int nDirs,
+    int diagFLAG,
+    float* weights
+)
+{
+    int i;
+    float* areas;
+    saf_cache_key key;
+    const void* cached;
+    size_t cachedLen;
+
+    if(!saf_cache_keyBegin(&key, SAF_CACHE_FN_VORONOI_WEIGHTS)){
+        getVoronoiWeights_compute(dirs_deg, nDirs, diagFLAG, weights);
+        return;
+    }
+    /* The cache holds the nDirs areas; the diagonal form is built from them */
+    saf_cache_keyAddInt(&key, nDirs);
+    saf_cache_keyAdd(&key, dirs_deg, (size_t)nDirs*2*sizeof(float));
+    areas = malloc1d(nDirs*sizeof(float));
+    if(saf_cache_lookup(&key, &cached, &cachedLen) && cachedLen==(size_t)nDirs*sizeof(float)){
+        memcpy(areas, cached, cachedLen);
+        saf_cache_release(&key);
+    }
+    else{
+        getVoronoiWeights_compute(dirs_deg, nDirs, 0, areas);
+        saf_cache_store(&key, areas, (size_t)nDirs*sizeof(float));
+    }
+    if(diagFLAG){
+        memset(weights, 0, nDirs*nDirs*sizeof(float));
+        for(i=0; i<nDirs; i++)
+            weights[i*nDirs+i] = areas[i];
+    }
+    else
+        memcpy(weights, areas, nDirs*sizeof(float));
+    free(areas);
+}
+
+static void getVoronoiWeights_compute
 (
     float* dirs_deg,
     int nDirs,

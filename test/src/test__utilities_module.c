@@ -759,6 +759,82 @@ void test__getVoronoiWeights(void){
     }
 }
 
+void test__saf_cache(void){
+    int N, L, fs, nG[2], nT[2], run;
+    float* hrirs, *dirs_deg, *itds[2], *weights[2], *weightsDiag, *gtable[2];
+    float_complex* hrtfs[2];
+
+    /* Default HRIRs and directions */
+    N = __default_N_hrir_dirs;
+    L = __default_hrir_len;
+    fs = __default_hrir_fs;
+    hrirs = malloc1d(N*NUM_EARS*L*sizeof(float));
+    memcpy(hrirs, (float*)__default_hrirs, N*NUM_EARS*L*sizeof(float));
+    dirs_deg = malloc1d(N*2*sizeof(float));
+    memcpy(dirs_deg, (float*)__default_hrir_dirs_deg, N*2*sizeof(float));
+    convert_0_360To_m180_180(dirs_deg, N);
+
+    /* Off by default: nothing is stored */
+    TEST_ASSERT_FALSE(saf_cache_isEnabled());
+    itds[0] = malloc1d(N*sizeof(float));
+    estimateITDs(hrirs, N, L, fs, itds[0]);
+    TEST_ASSERT_EQUAL_INT(0, saf_cache_getNumEntries());
+    free(itds[0]);
+
+    /* First run computes and stores, the second one is served from the cache */
+    saf_cache_enable(1);
+    for(run=0; run<2; run++){
+        itds[run] = malloc1d(N*sizeof(float));
+        estimateITDs(hrirs, N, L, fs, itds[run]);
+        hrtfs[run] = malloc1d(133*NUM_EARS*N*sizeof(float_complex));
+        HRIRs2HRTFs_afSTFT(hrirs, N, L, 128, 0, 1, hrtfs[run]);
+        weights[run] = malloc1d(N*sizeof(float));
+        getVoronoiWeights(dirs_deg, N, 0, weights[run]);
+        gtable[run] = NULL;
+        generateVBAPgainTable3D(dirs_deg, N, 2, 5, 1, 0, 0.0f, &gtable[run], &nG[run], &nT[run]);
+        TEST_ASSERT_EQUAL_INT(4, saf_cache_getNumEntries());
+    }
+    TEST_ASSERT_EQUAL_MEMORY(itds[0], itds[1], N*sizeof(float));
+    TEST_ASSERT_EQUAL_MEMORY(hrtfs[0], hrtfs[1], 133*NUM_EARS*N*sizeof(float_complex));
+    TEST_ASSERT_EQUAL_MEMORY(weights[0], weights[1], N*sizeof(float));
+    TEST_ASSERT_EQUAL_INT(nG[0], nG[1]);
+    TEST_ASSERT_EQUAL_INT(nT[0], nT[1]);
+    TEST_ASSERT_EQUAL_MEMORY(gtable[0], gtable[1], nG[0]*N*sizeof(float));
+
+    /* The diagonal form of the weights is built from the cached weights */
+    weightsDiag = malloc1d(N*N*sizeof(float));
+    getVoronoiWeights(dirs_deg, N, 1, weightsDiag);
+    TEST_ASSERT_EQUAL_INT(4, saf_cache_getNumEntries());
+    for(run=0; run<N; run++)
+        TEST_ASSERT_EQUAL_MEMORY(&weights[0][run], &weightsDiag[run*N+run], sizeof(float));
+
+    /* Different input is not served from the cache */
+    hrirs[0] += 0.001f;
+    estimateITDs(hrirs, N, L, fs, itds[1]);
+    TEST_ASSERT_EQUAL_INT(5, saf_cache_getNumEntries());
+
+    /* Clearing and disabling free the entries */
+    TEST_ASSERT_TRUE(saf_cache_getMemoryUsage() > 0);
+    saf_cache_clear();
+    TEST_ASSERT_EQUAL_INT(0, saf_cache_getNumEntries());
+    estimateITDs(hrirs, N, L, fs, itds[1]);
+    TEST_ASSERT_EQUAL_INT(1, saf_cache_getNumEntries());
+    saf_cache_enable(0);
+    TEST_ASSERT_FALSE(saf_cache_isEnabled());
+    TEST_ASSERT_EQUAL_INT(0, saf_cache_getNumEntries());
+
+    /* clean-up */
+    for(run=0; run<2; run++){
+        free(itds[run]);
+        free(hrtfs[run]);
+        free(weights[run]);
+        free(gtable[run]);
+    }
+    free(weightsDiag);
+    free(hrirs);
+    free(dirs_deg);
+}
+
 void test__unique_i(void){
     int i, nUnique;
     int* uniqueVals;

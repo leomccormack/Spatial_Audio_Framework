@@ -182,6 +182,10 @@ int main_test(void) {
     RUN_TEST(test__saf_example_spreader);
 #endif /* SAF_ENABLE_EXAMPLES_TESTS */
 
+    /* Run last: it triangulates, which draws from rand(), and would otherwise
+     * change the random input of the randomised tests that follow it */
+    RUN_TEST(test__saf_cache);
+
     /* close */
     timer_lib_shutdown();
     printf("\nTotal time elapsed: %lfs", (double)timer_elapsed(start));

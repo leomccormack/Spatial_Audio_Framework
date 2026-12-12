@@ -151,6 +151,11 @@ void test__cmplxPairUp(void);
  */
 void test__getVoronoiWeights(void);
 /**
+ * Testing the optional result cache (saf_utility_cache.h): results returned
+ * from the cache are bit-identical to the ones it stored, different input does
+ * not hit, and clearing/disabling frees the entries */
+void test__saf_cache(void);
+/**
  * Testing that the unique_i() function operates correctly */
 void test__unique_i(void);
 /**
